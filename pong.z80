@@ -1,0 +1,300 @@
+#include    "ti83plus.inc"
+#define     progStart   $9D95
+.org        progStart-2
+.db         $BB,$6D
+
+  bcall(_ClrLCDFull)
+  ld a, r                        ; Random value for initial Ball X direction
+  and %00000001
+  ld (addBallXY), a
+  ld a, r                        ; Random value for initial Ball X position
+  and %00111111
+  add a, %00001111
+  ld (BallXY), a
+Loop:
+  call ShowScore
+  call DrawPaddle
+  call DrawBall
+  call MovePaddle
+  call Bounce
+  call HandleCollision
+  call Sleep
+  bcall(_GetCSC)
+  cp %00000010
+  jp z, MovePaddleLeft
+  cp %00000011
+  jp z, MovePaddleRight
+  cp %00001001                     ; if press 9 (sKEnter)
+  call z, Pause
+  cp %00001111                   ; If press 15 (skClear)
+  jp z, Exit                     ; Then, Exit
+  jp isGameOver
+
+Bounce:
+  ld a, (addBallXY)
+  cp 1                           ; if addX != 1
+  jr nz, SubBallX                ; substract
+AddBallX:
+  ld a, (BallXY)
+  cp 88                          ; if ballX >= 88
+  jr z, ResAddX                  ; Reset addx
+  jr nc, ResAddx
+  add a, 1                       ; else increase ballX 
+  ld (BallXY), a
+  jr Cont1
+ResAddX:
+  ld a, 0
+  ld (addBallXY), a
+  ld a, (BallXY)
+  sub 1
+  ld (BallXY), a
+  jr Cont1
+SubBallX:
+  ld a, (BallXY)
+  cp 0
+  jr z, SetAddX
+  jr c, SetAddX
+  sub 1
+  ld (BallXY), a
+  jr Cont1
+SetAddX:
+  ld a, 1
+  ld (addBallXY), a
+  ld a, (BallXY)
+  add a, 1
+  ld (BallXY), a
+  jr Cont1
+Cont1:
+  ld a, (addBallXY+1)
+  cp 1
+  jr nz, SubBallY
+AddBallY:
+  ld a, (BallXY+1)
+  cp 60
+  jr z, ResAddY
+  add a, 1
+  ld (BallXY+1), a
+  jr Cont2
+ResAddY:
+  ld a, 0
+  ld (addBallXY+1), a
+  ld a, (BallXY+1)
+  sub 1
+  ld (BallXY+1), a
+  jr Cont2
+SubBallY:
+  ld a, (BallXY+1)
+  cp 0
+  jr z, SetAddY
+  sub 1
+  ld (BallXY+1), a
+  jr Cont2
+SetAddY:
+  ld a, 1
+  ld (addBallXY+1), a
+  ld a, (BallXY+1)
+  add a, 1
+  ld (BallXY+1), a
+  jr Cont2
+Cont2:
+  ret
+DrawPaddle:
+  ld a, (PaddleXY+1)
+  ld d, a
+  ld a, (PaddleXY)
+  ld e, a
+  ld hl, Paddle1
+  bcall(_DisplayImage)
+  ld a, (PaddleXY+1)
+  ld d, a
+  ld a, (PaddleXY)
+  add a, 8
+  ld e, a
+  ld hl, Paddle2	
+  bcall(_DisplayImage)
+  ld a, (PaddleXY+1)
+  ld d, a
+  ld a, (PaddleXY)
+  add a, 16
+  ld e, a
+  ld hl, Paddle3	
+  bcall(_DisplayImage)
+  ret
+DrawBall:
+  ld a, (BallXY+1)
+  ld d, a
+  ld a, (BallXY)
+  ld e, a
+  ld hl, Ball
+  bcall(_DisplayImage)
+  ret
+ShowScore:
+  ld a, (score)
+  ld h, 0
+  ld l, a
+  ld a, 0
+  ld (CurRow), a
+  ld a, 11
+  ld (CurCol), a
+  bcall(_DispHL)
+  ret
+MovePaddle:
+  ld a, (paddleDir)
+  cp 1
+  jr z, MovePaddle_moveRight
+  cp 0
+  jr z, MovePaddle_moveLeft
+  ret
+MovePaddle_moveRight:
+  ld a, (PaddleXY)
+  cp 76
+  ret z
+  add a, 1
+  ld (PaddleXY), a
+  ret
+MovePaddle_moveLeft:
+  ld a, (PaddleXY)
+  cp 252
+  ret z
+  sub 1
+  ld (PaddleXY), a
+  ret
+MovePaddleLeft:
+  ld a, 0
+  ld (paddleDir), a
+  jp Loop
+MovePaddleRight:
+  ld a, 1
+  ld (paddleDir), a
+  jp Loop
+HandleCollision:
+  ld a, (addBallXY+1)       ; If ball is going upwards, return
+  cp 0
+  ret z
+  ld a, (PaddleXY+1)        ; If bottom ball is less than upper paddle, return
+  ld b, a
+  ld a, (BallXY+1)
+  add a, 7
+  cp b
+  ret c
+  push af                   ; If botton ball is greater than lower paddle, return
+  ld a, b
+  add a, 4
+  ld b, a
+  pop af
+  cp b
+  ret nc
+  ld a, (PaddleXY)         ; If right Ball is less than left paddle, return
+  add a, 4
+  ld b, a
+  ld a, (BallXY)
+  add a, 8
+  cp b
+  ret c
+  sub 8                 ; If right Ball if greater than right paddle, return
+  push af
+  ld a, b
+  add a, 16
+  ld b, a
+  pop af
+  cp b
+  ret nc
+_HandleCollision_chdir:      ; If reached here, send ball back up
+  ld a, 0
+  ld (addBallXY+1), a
+  ld a, (speed)                   ; Decrease the sleep time
+  sub 4
+  ld (speed), a
+  ld a, (score)                  ; Increase score
+  inc a
+  ld (score), a
+  ret
+Pause:
+  ld hl, pausetext
+  ld a, 3
+  ld (CurRow), a
+  ld a, 5
+  ld (CurCol), a
+  bcall(_PutS)
+_PauseLoop:
+  bcall(_GetCSC)
+  cp %00001001
+  jr nz, _PauseLoop
+  bcall(_ClrLCDFull)
+  ret
+isGameOver:
+  ld a, (BallXY+1)
+  ld b, a
+  ld a, 55
+  cp b
+  jp nz, Loop                   ; If Not game over continue to mainloop
+  ld hl, gameovertext
+  ld a, 3
+  ld (CurRow), a
+  ld a, 3
+  ld (CurCol), a
+  bcall(_PutS)
+_WaitForEnterKey:
+  bcall(_GetCSC)
+  cp %00001001
+  jr nz, _WaitForEnterKey
+  bcall(_ClrLCDFull)
+  bcall(_HomeUp)
+  jr Exit                         ; If reached here, game over so exits
+Sleep:                      ; Does nothings several times
+  ld a, (speed)
+  ld b, a                   ; emulating sleep function
+Sleep_Loop1:
+  push bc
+  ld b, %00111111
+Sleep_Loop2:
+  djnz Sleep_Loop2
+  pop bc
+  djnz Sleep_Loop1
+  ret
+Exit:                       ; Exits
+  ret
+Ball:                       ; Ball Coordinates
+  .db 8,8
+  .db %00000000
+  .db %00111100
+  .db %01110110
+  .db %01111110
+  .db %01111110
+  .db %01111110
+  .db %00111100
+  .db %00000000
+Paddle1:                    ; Paddle Left Side
+  .db 4,8
+  .db %00000111
+  .db %00001111
+  .db %00001111
+  .db %00000111
+Paddle2:                   ; Paddle Right Side
+  .db 4, 8
+  .db %11111111
+  .db %11111111
+  .db %11111111
+  .db %11111111
+Paddle3:                   ; Paddle Right Side
+  .db 4, 8
+  .db %11100000
+  .db %11110000
+  .db %11110000
+  .db %11100000
+BallXY:                    ; Ball Coordinates
+  .db 44, 16
+PaddleXY:                  ; Paddle Coordinates
+  .db 40, 55
+addBallXY:                 ; Keeps tracks of whether add or subtract coordinates
+  .db 1, 0
+paddleDir:
+  .db 2
+speed:                    ; used in sleep, it's decreased so game runs faster
+  .db %11111111
+score:
+  .db 0
+pausetext:
+  .db "Pause", 0
+gameovertext:
+  .db "Game Over!", 0
